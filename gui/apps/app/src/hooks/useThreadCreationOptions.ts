@@ -383,8 +383,7 @@ export function useThreadCreationOptions(
     hostsQuery.data,
     systemConfig.data?.primaryHostId,
   ]);
-  const filterByHostInstallation =
-    usesStoredCreateSelections && options?.cloud !== true;
+  const filterByHostInstallation = options?.cloud !== true;
   const hostCliStatusQuery = useHostProviderCliStatus({
     hostId: routedHostId,
     enabled:
@@ -395,9 +394,13 @@ export function useThreadCreationOptions(
   const hostCliStatus = filterByHostInstallation
     ? hostCliStatusQuery.data
     : undefined;
+  const pinnedThreadProviderId = usesLocalThreadSelections
+    ? renderedThreadSelections.selectedProviderId
+    : "";
   const isInstalledOnHost = useCallback(
-    (id: string) => hostCliStatus?.[id]?.installed !== false,
-    [hostCliStatus],
+    (id: string) =>
+      id === pinnedThreadProviderId || hostCliStatus?.[id]?.installed !== false,
+    [hostCliStatus, pinnedThreadProviderId],
   );
   const selectedProviderIdOnHost =
     selectedProviderIdBeforeReadyFallback &&

@@ -1624,4 +1624,85 @@ describe("useThreadCreationOptions", () => {
       ]);
     });
   });
+
+  it("hides uninstalled harnesses on existing local threads while keeping the active harness", async () => {
+    const { queryClient, wrapper } = createQueryClientTestHarness();
+    const claude = makeProviderInfo({
+      id: "claude-code",
+      displayName: "Claude Code",
+    });
+    const hermes = makeProviderInfo({
+      id: "acp-hermes-agent",
+      displayName: "Hermes Agent",
+    });
+    const pi = makeProviderInfo({
+      id: "pi",
+      displayName: "Pi",
+    });
+    vi.mocked(sdk.system.executionOptions).mockResolvedValue({
+      providers: [claude, hermes, pi],
+      permissionCeiling: "full",
+      models: [
+        {
+          id: "hermes-default",
+          model: "hermes-default",
+          displayName: "Hermes Default",
+          description: "Hermes",
+          supportedReasoningEfforts: [
+            { reasoningEffort: "medium", description: "Medium" },
+          ],
+          defaultReasoningEffort: "medium",
+          isDefault: true,
+        },
+      ],
+      selectedOnlyModels: [],
+      modelLoadError: null,
+    });
+    queryClient.setQueryData(hostProviderCliStatusQueryKey("host-vps"), {
+      "claude-code": {
+        installed: false,
+        installedVersion: null,
+        latestVersion: "1.0.0",
+        updateAvailable: false,
+        canInstall: true,
+        canUpdate: false,
+        installMethod: "npm",
+        errorMessage: null,
+      },
+      pi: {
+        installed: false,
+        installedVersion: null,
+        latestVersion: "1.0.0",
+        updateAvailable: false,
+        canInstall: true,
+        canUpdate: false,
+        installMethod: "npm",
+        errorMessage: null,
+      },
+    });
+
+    const existing = renderHook(
+      () =>
+        useThreadCreationOptions({
+          scope: "component-local",
+          environmentId: "env-vps",
+          environmentHostId: "host-vps",
+          resetKey: "thr-vps",
+          initialProviderId: "acp-hermes-agent",
+          initialModel: "hermes-default",
+          initialReasoningLevel: "medium",
+          initialPermissionMode: "full",
+        }),
+      { wrapper },
+    );
+
+    await waitFor(() => {
+      expect(
+        existing.result.current.providerOptions.map((p) => p.value),
+      ).toEqual(["acp-hermes-agent"]);
+      expect(existing.result.current.selectedProviderId).toBe(
+        "acp-hermes-agent",
+      );
+    });
+  });
 });

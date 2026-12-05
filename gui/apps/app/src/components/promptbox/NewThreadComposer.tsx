@@ -1048,7 +1048,10 @@ export function NewThreadComposer({
       seed?.reasoningLevel === undefined ||
       seed?.permissionMode === undefined);
   const creationOptions = useThreadCreationOptions({
-    cloud: !cloudLocked && (macIsOff() || storedExecutionTarget === "cloud"),
+    cloud:
+      !cloudLocked &&
+      pickedEnvironment?.target !== "local" &&
+      (macIsOff() || storedExecutionTarget === "cloud"),
     scope: selectionScope,
     preferenceProjectId: projectId,
     resetKey: `${projectId}\0${composerSeedSignature}`,
