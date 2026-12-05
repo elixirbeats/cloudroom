@@ -43,6 +43,7 @@ interface CreateDesktopUpdateServiceArgs {
   currentVersion: string;
   enabled: boolean;
   feedUrl: string;
+  intervalMs?: number | null;
   fetchImpl?: typeof fetch;
   logger: DesktopUpdateLogger;
   now?: () => number;
@@ -168,6 +169,7 @@ export function createDesktopUpdateService(
   const scheduler = createDesktopUpdateScheduler({
     enabled: args.enabled,
     initialInfo: createBaseInfo(args.currentVersion, args.platform),
+    intervalMs: args.intervalMs,
     now: args.now ?? (() => Date.now()),
     runCheck,
   });

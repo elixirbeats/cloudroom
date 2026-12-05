@@ -2,15 +2,34 @@ import type {
   RoomDesktopInfo,
   RoomDesktopInfoChangeHandler,
   RoomDesktopInfoUnsubscribe,
+  RoomDesktopUpdateCheckMode,
 } from "@cloudroom/desktop-contract";
 
-const DESKTOP_UPDATE_CHECK_INTERVAL_MS = 5 * 60 * 1000;
+export const DESKTOP_UPDATE_CHECK_INTERVAL_MS = 5 * 60 * 1000;
+export const DESKTOP_UPDATE_HOURLY_INTERVAL_MS = 60 * 60 * 1000;
+export const DESKTOP_UPDATE_DAILY_INTERVAL_MS = 24 * 60 * 60 * 1000;
 export const DESKTOP_UPDATE_ACTIVE_MIN_INTERVAL_MS = 60 * 1000;
+
+export function resolveDesktopUpdateCheckIntervalMs(
+  mode: RoomDesktopUpdateCheckMode,
+): number | null {
+  switch (mode) {
+    case "off":
+      return null;
+    case "daily":
+      return DESKTOP_UPDATE_DAILY_INTERVAL_MS;
+    case "hourly":
+      return DESKTOP_UPDATE_HOURLY_INTERVAL_MS;
+    case "default":
+      return DESKTOP_UPDATE_CHECK_INTERVAL_MS;
+  }
+}
 
 export interface DesktopUpdateService {
   checkAfterActive(): Promise<RoomDesktopInfo | null>;
   checkForUpdates(): Promise<RoomDesktopInfo>;
   getInfo(): RoomDesktopInfo;
+  setIntervalMs(intervalMs: number | null): void;
   start(): void;
   stop(): void;
   subscribe(listener: RoomDesktopInfoChangeHandler): RoomDesktopInfoUnsubscribe;
@@ -23,6 +42,7 @@ interface DesktopUpdateScheduler extends DesktopUpdateService {
 interface CreateDesktopUpdateSchedulerArgs {
   enabled: boolean;
   initialInfo: RoomDesktopInfo;
+  intervalMs?: number | null;
   now: () => number;
   runCheck(checkedAt: string): Promise<void>;
 }
@@ -48,10 +68,33 @@ export function createDesktopUpdateScheduler(
   args: CreateDesktopUpdateSchedulerArgs,
 ): DesktopUpdateScheduler {
   let currentInfo = args.initialInfo;
+  let currentIntervalMs: number | null =
+    args.intervalMs === undefined
+      ? DESKTOP_UPDATE_CHECK_INTERVAL_MS
+      : args.intervalMs;
   let inflight: Promise<RoomDesktopInfo> | null = null;
   let intervalHandle: ReturnType<typeof setInterval> | null = null;
   let lastAttemptedAt: number | null = null;
+  let started = false;
   const listeners = new Set<RoomDesktopInfoChangeHandler>();
+
+  function clearScheduledInterval(): void {
+    if (intervalHandle === null) {
+      return;
+    }
+    clearInterval(intervalHandle);
+    intervalHandle = null;
+  }
+
+  function scheduleInterval(): void {
+    clearScheduledInterval();
+    if (!started || !args.enabled || currentIntervalMs === null) {
+      return;
+    }
+    intervalHandle = setInterval(() => {
+      void checkForUpdates();
+    }, currentIntervalMs);
+  }
 
   function updateInfo(nextInfo: RoomDesktopInfo): void {
     if (areDesktopInfoValuesEqual(currentInfo, nextInfo)) {
@@ -89,13 +132,17 @@ export function createDesktopUpdateScheduler(
 
   return {
     async checkAfterActive(): Promise<RoomDesktopInfo | null> {
-      if (!args.enabled) {
+      if (!args.enabled || currentIntervalMs === null) {
         return null;
       }
       const currentTime = args.now();
+      const minActiveIntervalMs =
+        currentIntervalMs === DESKTOP_UPDATE_CHECK_INTERVAL_MS
+          ? DESKTOP_UPDATE_ACTIVE_MIN_INTERVAL_MS
+          : currentIntervalMs;
       if (
         lastAttemptedAt !== null &&
-        currentTime - lastAttemptedAt < DESKTOP_UPDATE_ACTIVE_MIN_INTERVAL_MS
+        currentTime - lastAttemptedAt < minActiveIntervalMs
       ) {
         return currentInfo;
       }
@@ -105,21 +152,24 @@ export function createDesktopUpdateScheduler(
     getInfo(): RoomDesktopInfo {
       return currentInfo;
     },
+    setIntervalMs(nextIntervalMs: number | null): void {
+      currentIntervalMs = nextIntervalMs;
+      scheduleInterval();
+    },
     start(): void {
-      if (!args.enabled || intervalHandle !== null) {
+      if (!args.enabled || started) {
+        return;
+      }
+      started = true;
+      if (currentIntervalMs === null) {
         return;
       }
       void checkForUpdates();
-      intervalHandle = setInterval(() => {
-        void checkForUpdates();
-      }, DESKTOP_UPDATE_CHECK_INTERVAL_MS);
+      scheduleInterval();
     },
     stop(): void {
-      if (intervalHandle === null) {
-        return;
-      }
-      clearInterval(intervalHandle);
-      intervalHandle = null;
+      started = false;
+      clearScheduledInterval();
     },
     subscribe(listener: RoomDesktopInfoChangeHandler): RoomDesktopInfoUnsubscribe {
       listeners.add(listener);

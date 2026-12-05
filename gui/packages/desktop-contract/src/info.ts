@@ -53,6 +53,16 @@ export const roomDesktopVitalsSchema = z.object({
 });
 export type RoomDesktopVitals = z.infer<typeof roomDesktopVitalsSchema>;
 
+export const roomDesktopUpdateCheckModeSchema = z.enum([
+  "off",
+  "daily",
+  "hourly",
+  "default",
+]);
+export type RoomDesktopUpdateCheckMode = z.infer<
+  typeof roomDesktopUpdateCheckModeSchema
+>;
+
 export const roomDesktopInfoSchema = z.object({
   autoUpdateEnabled: z.boolean().optional(),
   computers: roomDesktopComputersSchema.optional(),
@@ -70,6 +80,7 @@ export const roomDesktopInfoSchema = z.object({
   platform: roomDesktopVersionFeedPlatformSchema,
   serverDaemonLogsAvailable: z.boolean().optional(),
   updateAvailable: z.boolean(),
+  updateCheckMode: roomDesktopUpdateCheckModeSchema.optional(),
   updateDownloaded: z.boolean(),
   version: z.string().min(1),
   vitals: roomDesktopVitalsSchema.optional(),
@@ -136,6 +147,10 @@ export interface RoomDesktopApi extends RoomDesktopInfo {
   openServerDaemonLogs?(): Promise<void>;
   /** Sets whether Cloudroom opens automatically when signing in to this computer. */
   setOpenAtLogin?(enabled: boolean): Promise<boolean>;
+  /** Sets how often the desktop app checks for updates in the background ("off" disables automatic checks). */
+  setUpdateCheckMode?(
+    mode: RoomDesktopUpdateCheckMode,
+  ): Promise<RoomDesktopUpdateCheckMode>;
   setTheme(theme: RoomDesktopTheme): void;
   setBadgeCount?(count: number): void;
   focusWindow?(): void;

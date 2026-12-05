@@ -2,7 +2,14 @@ import { useState, useSyncExternalStore } from "react";
 import { Link } from "react-router";
 import { useQueryClient } from "@tanstack/react-query";
 import { Button } from "@cloudroom/shared-ui/button";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@cloudroom/shared-ui/dropdown-menu";
 import { Icon } from "@cloudroom/shared-ui/icon";
+import { cn } from "@cloudroom/shared-ui/lib/utils";
 import { appToast } from "@/components/ui/app-toast";
 import { RoomLogo } from "@/components/ui/cloudroom-logo";
 import { FixPrompt } from "@/components/ui/fix-prompt";
@@ -15,8 +22,14 @@ import { useHostDesktopUpdate } from "@/hooks/queries/cloudroom-queries";
 import { useSystemVersion } from "@/hooks/queries/system-queries";
 import {
   DESKTOP_DOWNLOAD_URL,
+  DESKTOP_UPDATE_CHECK_MODE_OPTIONS,
+  useDesktopUpdateCheckModeSetting,
   useDesktopUpdateInfo,
 } from "@/hooks/useDesktopUpdateInfo";
+import {
+  SETTINGS_DROPDOWN_CONTENT_CLASS,
+  SETTINGS_DROPDOWN_TRIGGER_CLASS,
+} from "./settings-dropdown";
 import { copyToClipboardWithToast } from "@/lib/clipboard";
 import { appUpdateFixPrompt } from "@/lib/fix-prompts";
 import { openUrlInExternalBrowser } from "@/lib/url-open-routing";
@@ -46,6 +59,7 @@ function shortVersion(version: string): string {
 export function AboutSettingsSection() {
   const queryClient = useQueryClient();
   const { desktopApi, desktopInfo, isDesktop } = useDesktopUpdateInfo();
+  const updateCheckModeSetting = useDesktopUpdateCheckModeSetting();
   const systemVersion = useSystemVersion().data;
   const hostUpdate = useHostDesktopUpdate(!isDesktop);
   const isChecking = useSyncExternalStore(
@@ -226,6 +240,62 @@ export function AboutSettingsSection() {
               )}
             />
           </div>
+        ) : null}
+
+        {updateCheckModeSetting.available ? (
+          <SettingsRow className="flex-wrap justify-between gap-2">
+            <div className="min-w-0">
+              <div className="text-sm font-medium text-foreground">
+                Automatic update checks
+              </div>
+              <div className="text-xs text-muted-foreground">
+                How often Cloudroom checks for app updates in the background. Manual checks still work when disabled.
+              </div>
+            </div>
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  disabled={updateCheckModeSetting.isPending}
+                  className={SETTINGS_DROPDOWN_TRIGGER_CLASS}
+                  aria-label="Automatic update checks"
+                >
+                  {DESKTOP_UPDATE_CHECK_MODE_OPTIONS.find(
+                    (option) => option.value === updateCheckModeSetting.mode,
+                  )?.label ?? "Every 5 minutes"}
+                  <Icon
+                    name="ChevronDown"
+                    className="size-3.5 text-muted-foreground"
+                  />
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent
+                align="end"
+                className={SETTINGS_DROPDOWN_CONTENT_CLASS}
+              >
+                {DESKTOP_UPDATE_CHECK_MODE_OPTIONS.map((option) => (
+                  <DropdownMenuItem
+                    key={option.value}
+                    onSelect={() => {
+                      void updateCheckModeSetting.setMode(option.value);
+                    }}
+                  >
+                    {option.label}
+                    <Icon
+                      name="Check"
+                      className={cn(
+                        "ml-auto size-3.5",
+                        updateCheckModeSetting.mode !== option.value &&
+                          "opacity-0",
+                      )}
+                    />
+                  </DropdownMenuItem>
+                ))}
+              </DropdownMenuContent>
+            </DropdownMenu>
+          </SettingsRow>
         ) : null}
 
         <SettingsRow className="flex-wrap gap-x-2 gap-y-1 text-xs text-muted-foreground">

@@ -108,6 +108,10 @@ const SETTINGS_SEARCH_ENTRIES: readonly SettingsSearchEntry[] = [
   ...entries("general", "About", [
     ["About", "version update check github website bb"],
     ["Check for updates", "version update relaunch download"],
+    [
+      "Automatic update checks",
+      "auto update frequency interval disable off daily hourly github",
+    ],
   ]),
   ...entries("changelog", undefined, [
     ["Changelog", "updates update release notes whats new version changes"],

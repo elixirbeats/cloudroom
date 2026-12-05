@@ -63,6 +63,7 @@ interface CreateDesktopAutoUpdateServiceArgs {
   fileExists?: (path: string) => boolean;
   forceDevUpdateConfig: boolean;
   installNeedsPassword?: boolean;
+  intervalMs?: number | null;
   logger: DesktopAutoUpdateLogger;
   now?: () => number;
   platform: RoomDesktopInfo["platform"];
@@ -139,6 +140,9 @@ function formatCheckedAt(now: () => number): string {
 export function shouldEnableDesktopAutoUpdate(
   args: ShouldEnableDesktopAutoUpdateArgs,
 ): boolean {
+  if (args.env.ROOM_DESKTOP_AUTO_UPDATE === "0") {
+    return false;
+  }
   return args.isPackaged || args.env.ROOM_DESKTOP_AUTO_UPDATE === "1";
 }
 
@@ -256,6 +260,7 @@ export function createDesktopAutoUpdateService(
       args.enabled,
       args.installNeedsPassword === true,
     ),
+    intervalMs: args.intervalMs,
     now,
     runCheck,
   });

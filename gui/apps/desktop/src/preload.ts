@@ -36,7 +36,9 @@ import {
   type RoomDesktopInfoUnsubscribe,
   type RoomDesktopOpenLinkHandler,
   type RoomDesktopOpenNewTabHandler,
+  roomDesktopUpdateCheckModeSchema,
   type RoomDesktopTheme,
+  type RoomDesktopUpdateCheckMode,
   type RoomDesktopWindowState,
   type RoomDesktopWindowStateChangeHandler,
 } from "@cloudroom/desktop-contract";
@@ -49,6 +51,7 @@ import {
   ROOM_DESKTOP_OPEN_EXTERNAL_URL_CHANNEL,
   ROOM_DESKTOP_SET_OPEN_AT_LOGIN_CHANNEL,
   ROOM_DESKTOP_SET_THEME_CHANNEL,
+  ROOM_DESKTOP_SET_UPDATE_CHECK_MODE_CHANNEL,
   ROOM_DESKTOP_FOCUS_WINDOW_CHANNEL,
   ROOM_DESKTOP_SET_BADGE_COUNT_CHANNEL,
 } from "./desktop-update-ipc.js";
@@ -397,6 +400,9 @@ const roomDesktopApi: RoomDesktopApi = {
   get updateAvailable() {
     return currentInfo.updateAvailable;
   },
+  get updateCheckMode() {
+    return currentInfo.updateCheckMode;
+  },
   get updateDownloaded() {
     return currentInfo.updateDownloaded;
   },
@@ -427,6 +433,16 @@ const roomDesktopApi: RoomDesktopApi = {
       .then((result: unknown) =>
         typeof result === "boolean" ? result : (currentInfo.openAtLogin ?? false),
       );
+  },
+  setUpdateCheckMode(mode: RoomDesktopUpdateCheckMode) {
+    return ipcRenderer
+      .invoke(ROOM_DESKTOP_SET_UPDATE_CHECK_MODE_CHANNEL, mode)
+      .then((result: unknown) => {
+        const parsed = roomDesktopUpdateCheckModeSchema.safeParse(result);
+        return parsed.success
+          ? parsed.data
+          : (currentInfo.updateCheckMode ?? "default");
+      });
   },
   onChange(listener: RoomDesktopInfoChangeHandler): RoomDesktopInfoUnsubscribe {
     return addListener(listeners, listener);

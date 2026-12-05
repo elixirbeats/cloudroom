@@ -8,6 +8,8 @@ export const ROOM_DESKTOP_MOVE_TO_APPLICATIONS_CHANNEL =
 export const ROOM_DESKTOP_SET_THEME_CHANNEL = "room-desktop:set-theme";
 export const ROOM_DESKTOP_SET_OPEN_AT_LOGIN_CHANNEL =
   "room-desktop:set-open-at-login";
+export const ROOM_DESKTOP_SET_UPDATE_CHECK_MODE_CHANNEL =
+  "room-desktop:set-update-check-mode";
 export const ROOM_DESKTOP_FOCUS_WINDOW_CHANNEL = "room-desktop:focus-window";
 export const ROOM_DESKTOP_SET_BADGE_COUNT_CHANNEL = "room-desktop:set-badge-count";
 export const ROOM_DESKTOP_OPEN_EXTERNAL_URL_CHANNEL =

@@ -1,6 +1,10 @@
 import { useEffect, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import type { RoomDesktopApi, RoomDesktopInfo } from "@cloudroom/desktop-contract";
+import type {
+  RoomDesktopApi,
+  RoomDesktopInfo,
+  RoomDesktopUpdateCheckMode,
+} from "@cloudroom/desktop-contract";
 import { getRoomDesktopInfo } from "@/lib/room-desktop";
 
 interface DesktopUpdateInfo {
@@ -9,10 +13,35 @@ interface DesktopUpdateInfo {
   isDesktop: boolean;
 }
 
+export const DESKTOP_UPDATE_CHECK_MODE_OPTIONS: ReadonlyArray<{
+  value: RoomDesktopUpdateCheckMode;
+  label: string;
+}> = [
+  { value: "off", label: "Disabled" },
+  { value: "daily", label: "Daily" },
+  { value: "hourly", label: "Hourly" },
+  { value: "default", label: "Every 5 minutes" },
+];
+
 // The app updates itself; this link is the fallback when it can't.
 export const DESKTOP_DOWNLOAD_URL = "https://www.cloudroom.dev/download";
 export const LATEST_DESKTOP_RELEASE_QUERY_KEY = ["desktop", "latest-release"];
 const LATEST_DESKTOP_RELEASE_URL = "https://www.cloudroom.dev/download/latest";
+
+function websiteReleasePollIntervalMs(
+  mode: RoomDesktopUpdateCheckMode,
+): number | false {
+  switch (mode) {
+    case "off":
+      return false;
+    case "daily":
+      return 24 * 60 * 60 * 1000;
+    case "hourly":
+      return 60 * 60 * 1000;
+    case "default":
+      return 15 * 60 * 1000;
+  }
+}
 
 // Versions look like "v49" in the app and "49" on the website. "dev" builds never match.
 function releaseNumber(version: string | null | undefined): number {
@@ -24,6 +53,7 @@ export function applyWebsiteRelease(
   latestVersion: string | null | undefined,
 ): RoomDesktopInfo | null {
   if (info === null || info.platform === "windows") return info;
+  if (info.updateCheckMode === "off") return info;
   const latest = releaseNumber(latestVersion);
   return latest > releaseNumber(info.version)
     ? { ...info, latestVersion: `v${latest}`, updateAvailable: true }
@@ -44,13 +74,20 @@ async function fetchLatestDesktopVersion(
 export function useDesktopUpdateInfo(): DesktopUpdateInfo {
   const [desktopApi] = useState<RoomDesktopApi | null>(() => getRoomDesktopInfo());
   const [desktopInfo, setDesktopInfo] = useState<RoomDesktopInfo | null>(null);
+  const updateCheckMode: RoomDesktopUpdateCheckMode =
+    desktopInfo?.updateCheckMode ?? desktopApi?.updateCheckMode ?? "default";
+  const pollIntervalMs = websiteReleasePollIntervalMs(updateCheckMode);
   const latestQuery = useQuery({
     queryKey: LATEST_DESKTOP_RELEASE_QUERY_KEY,
     queryFn: ({ signal }) => fetchLatestDesktopVersion(signal),
-    enabled: desktopApi !== null && desktopApi.platform !== "windows",
-    refetchInterval: 15 * 60 * 1000,
+    enabled:
+      desktopApi !== null &&
+      desktopInfo !== null &&
+      desktopApi.platform !== "windows" &&
+      pollIntervalMs !== false,
+    refetchInterval: pollIntervalMs,
     retry: false,
-    staleTime: 15 * 60 * 1000,
+    staleTime: pollIntervalMs === false ? Infinity : pollIntervalMs,
   });
 
   useEffect(() => {
@@ -104,4 +141,27 @@ export function useOpenAtLoginSetting() {
   };
 
   return { available, enabled, isPending: pending !== null, setEnabled };
+}
+
+export function useDesktopUpdateCheckModeSetting() {
+  const { desktopApi, desktopInfo } = useDesktopUpdateInfo();
+  const [pending, setPending] = useState<RoomDesktopUpdateCheckMode | null>(null);
+  const available =
+    desktopInfo !== null && desktopApi?.setUpdateCheckMode !== undefined;
+  const mode: RoomDesktopUpdateCheckMode =
+    pending ?? desktopInfo?.updateCheckMode ?? "default";
+
+  const setMode = async (
+    next: RoomDesktopUpdateCheckMode,
+  ): Promise<RoomDesktopUpdateCheckMode> => {
+    if (!desktopApi?.setUpdateCheckMode) return mode;
+    setPending(next);
+    try {
+      return await desktopApi.setUpdateCheckMode(next);
+    } finally {
+      setPending(null);
+    }
+  };
+
+  return { available, mode, isPending: pending !== null, setMode };
 }

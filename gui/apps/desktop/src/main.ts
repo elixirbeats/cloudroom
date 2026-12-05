@@ -47,7 +47,9 @@ import { COMPUTER, type AppKeybindings } from "@cloudroom/domain";
 import {
   roomDesktopBrowserImportCookiesRequestSchema,
   roomDesktopThemeSchema,
+  roomDesktopUpdateCheckModeSchema,
   type RoomDesktopInfo,
+  type RoomDesktopUpdateCheckMode,
   type RoomDesktopVitals,
   type RoomDesktopWindowState,
 } from "@cloudroom/desktop-contract";
@@ -180,7 +182,10 @@ import {
   DESKTOP_RELEASE_INFO,
   resolveDesktopUpdateSupport,
 } from "./desktop-update-provider.js";
-import type { DesktopUpdateService } from "./desktop-update-scheduler.js";
+import {
+  resolveDesktopUpdateCheckIntervalMs,
+  type DesktopUpdateService,
+} from "./desktop-update-scheduler.js";
 import {
   createDesktopAutoUpdateService,
   createElectronAutoUpdaterAdapter,
@@ -221,6 +226,7 @@ import {
   ROOM_DESKTOP_OPEN_EXTERNAL_URL_CHANNEL,
   ROOM_DESKTOP_SET_OPEN_AT_LOGIN_CHANNEL,
   ROOM_DESKTOP_SET_THEME_CHANNEL,
+  ROOM_DESKTOP_SET_UPDATE_CHECK_MODE_CHANNEL,
   ROOM_DESKTOP_FOCUS_WINDOW_CHANNEL,
   ROOM_DESKTOP_SET_BADGE_COUNT_CHANNEL,
 } from "./desktop-update-ipc.js";
@@ -415,6 +421,7 @@ let currentApplicationMenuAccelerators = DEFAULT_APPLICATION_MENU_ACCELERATORS;
 let desktopUpdateService: DesktopUpdateService | null = null;
 let desktopAutoUpdateService: DesktopAutoUpdateService | null = null;
 let openAtLoginState: boolean | undefined;
+let desktopUpdateCheckMode: RoomDesktopUpdateCheckMode = "default";
 let idleInstall: ReturnType<typeof startIdleInstall> | null = null;
 let macVitals: RoomDesktopVitals | undefined;
 let currentRuntime: DesktopRuntime | null = null;
@@ -605,6 +612,7 @@ function getCurrentDesktopInfo(): RoomDesktopInfo | null {
     ...(updateNeedsMove ? { installNeedsMove: true } : {}),
     ...(openAtLoginState !== undefined ? { openAtLogin: openAtLoginState } : {}),
     serverDaemonLogsAvailable: shouldEnableServerDaemonLogsMenu(),
+    updateCheckMode: desktopUpdateCheckMode,
     ...(macVitals ? { vitals: macVitals } : {}),
   };
 }
@@ -2404,6 +2412,40 @@ async function moveToApplications(): Promise<boolean> {
 
 const isMacOrWin = process.platform === "darwin" || process.platform === "win32";
 const openAtLoginFile = (userDataPath: string) => join(userDataPath, "open-at-login");
+const updateCheckModeFile = (userDataPath: string) => join(userDataPath, "update-check-mode");
+
+async function initDesktopUpdateCheckMode(userDataPath: string): Promise<void> {
+  if (process.env.ROOM_DESKTOP_AUTO_UPDATE === "0") {
+    desktopUpdateCheckMode = "off";
+    return;
+  }
+  const saved = await readFile(updateCheckModeFile(userDataPath), "utf8").then(
+    (text) => text.trim(),
+    () => null,
+  );
+  const parsed = roomDesktopUpdateCheckModeSchema.safeParse(saved);
+  desktopUpdateCheckMode = parsed.success ? parsed.data : "default";
+}
+
+async function setDesktopUpdateCheckMode(
+  mode: RoomDesktopUpdateCheckMode,
+): Promise<RoomDesktopUpdateCheckMode> {
+  if (desktopUserDataPath !== null) {
+    try {
+      await writeFile(updateCheckModeFile(desktopUserDataPath), mode, "utf8");
+    } catch (error) {
+      desktopLogger.warn(
+        `[desktop] Update check mode save failed: ${error instanceof Error ? error.message : String(error)}`,
+      );
+    }
+  }
+  desktopUpdateCheckMode = mode;
+  const intervalMs = resolveDesktopUpdateCheckIntervalMs(mode);
+  desktopUpdateService?.setIntervalMs(intervalMs);
+  desktopAutoUpdateService?.setIntervalMs(intervalMs);
+  sendDesktopInfoChanged();
+  return desktopUpdateCheckMode;
+}
 
 async function applyOpenAtLoginToOs(enabled: boolean, appImagePath: string): Promise<void> {
   if (isMacOrWin) {
@@ -2512,6 +2554,19 @@ function registerDesktopUpdateIpc(): void {
         return openAtLoginState ?? false;
       }
       return setOpenAtLogin(payload);
+    },
+  );
+  ipcMain.handle(
+    ROOM_DESKTOP_SET_UPDATE_CHECK_MODE_CHANNEL,
+    async (event, payload: unknown) => {
+      if (!isPrivilegedAppSender(event)) {
+        return desktopUpdateCheckMode;
+      }
+      const parsed = roomDesktopUpdateCheckModeSchema.safeParse(payload);
+      if (!parsed.success) {
+        return desktopUpdateCheckMode;
+      }
+      return setDesktopUpdateCheckMode(parsed.data);
     },
   );
   ipcMain.on(ROOM_DESKTOP_SET_THEME_CHANNEL, (event, payload: unknown) => {
@@ -3258,6 +3313,7 @@ async function runDesktopApp(): Promise<void> {
   }
 
   await initOpenAtLogin(userDataPath, appImagePath);
+  await initDesktopUpdateCheckMode(userDataPath);
 
   if (hideWindowsForTests) {
     app.dock?.hide();
@@ -3384,6 +3440,7 @@ async function runDesktopApp(): Promise<void> {
     currentVersion: desktopVersion,
     enabled: false,
     feedUrl: desktopUpdateFeedUrl,
+    intervalMs: resolveDesktopUpdateCheckIntervalMs(desktopUpdateCheckMode),
     logger: desktopLogger,
     platform: desktopPlatform,
   });
@@ -3409,6 +3466,7 @@ async function runDesktopApp(): Promise<void> {
     forceDevUpdateConfig:
       !app.isPackaged && process.env.ROOM_DESKTOP_AUTO_UPDATE === "1",
     installNeedsPassword: updateNeedsPassword,
+    intervalMs: resolveDesktopUpdateCheckIntervalMs(desktopUpdateCheckMode),
     logger: desktopLogger,
     platform: desktopPlatform,
     updater: createElectronAutoUpdaterAdapter(autoUpdater, squirrelUpdater),
