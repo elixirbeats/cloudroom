@@ -248,9 +248,26 @@ const SINGLE_PANE_NEW_THREAD_CONTENT: PaneContent = { kind: "new-thread" };
 const NEW_THREAD_PREWARM_DELAY_MS = 800;
 
 interface KeptSinglePaneThread {
+  content: Extract<PaneContent, { kind: "thread" }>;
   projectId: string;
   threadId: string;
   lastUsedSeq: number;
+}
+
+function makeKeptThreadEntry(
+  thread: { projectId: string; threadId: string },
+  lastUsedSeq: number,
+): KeptSinglePaneThread {
+  return {
+    content: {
+      kind: "thread",
+      projectId: thread.projectId,
+      threadId: thread.threadId,
+    },
+    projectId: thread.projectId,
+    threadId: thread.threadId,
+    lastUsedSeq,
+  };
 }
 
 interface KeptThreadPoolState {
@@ -277,13 +294,17 @@ function updateKeptSinglePaneThreads(
   if (pinnedThread) {
     const pinIndex = next.findIndex((e) => e.threadId === pinnedId);
     if (pinIndex === -1) {
-      next = [...next, { ...pinnedThread, lastUsedSeq: 0 }];
+      next = [...next, makeKeptThreadEntry(pinnedThread, 0)];
     } else if (
       next[pinIndex]!.lastUsedSeq !== 0 ||
       next[pinIndex]!.projectId !== pinnedThread.projectId
     ) {
       const updated = [...next];
-      updated[pinIndex] = { ...pinnedThread, lastUsedSeq: 0 };
+      const existing = next[pinIndex]!;
+      updated[pinIndex] =
+        existing.projectId === pinnedThread.projectId
+          ? { ...existing, lastUsedSeq: 0 }
+          : makeKeptThreadEntry(pinnedThread, 0);
       next = updated;
     }
   }
@@ -322,13 +343,16 @@ function updateKeptSinglePaneThreads(
       return trimLru(next);
     }
     const updated = [...next];
-    updated[existingIndex] = { ...activeThread, lastUsedSeq: isPinned ? 0 : nextSeq };
+    updated[existingIndex] =
+      existing.projectId === activeThread.projectId
+        ? { ...existing, lastUsedSeq: isPinned ? 0 : nextSeq }
+        : makeKeptThreadEntry(activeThread, isPinned ? 0 : nextSeq);
     return trimLru(updated);
   }
-  const inserted = {
-    ...activeThread,
-    lastUsedSeq: activeThread.threadId === pinnedId ? 0 : nextSeq,
-  };
+  const inserted = makeKeptThreadEntry(
+    activeThread,
+    activeThread.threadId === pinnedId ? 0 : nextSeq,
+  );
   let lruCount = 0;
   let lruIndex = -1;
   for (let i = 0; i < next.length; i += 1) {
@@ -445,13 +469,7 @@ function SplitThreadAreaContent({ routeContent }: SplitThreadAreaProps) {
   const [keptPool, setKeptPool] = useState<KeptThreadPoolState>(() => ({
     seq: singlePaneActiveThread ? 1 : 0,
     entries: singlePaneActiveThread
-      ? [
-          {
-            projectId: singlePaneActiveThread.projectId,
-            threadId: singlePaneActiveThread.threadId,
-            lastUsedSeq: 1,
-          },
-        ]
+      ? [makeKeptThreadEntry(singlePaneActiveThread, 1)]
       : [],
   }));
   const nextKeptEntries = updateKeptSinglePaneThreads(
@@ -835,11 +853,7 @@ function SplitThreadAreaContent({ routeContent }: SplitThreadAreaProps) {
               )}
               <Activity mode={isActive ? "visible" : "hidden"}>
                 <WorkspacePaneContent
-                  content={{
-                    kind: "thread",
-                    projectId: entry.projectId,
-                    threadId: entry.threadId,
-                  }}
+                  content={entry.content}
                   paneId={firstPane.paneId}
                   isFocused={isActive}
                   isHidden={!isActive}
@@ -1497,10 +1511,20 @@ function freezeOffscreenTimelineRows(
     ...next.querySelectorAll<HTMLElement>("[data-timeline-row-id]"),
   ];
   const frozenRows: FrozenTimelineRow[] = [];
+  const viewportByParent = new Map<HTMLElement, HTMLElement | null>();
   const viewportRects = new Map<HTMLElement, DOMRect>();
 
   for (const row of rows) {
-    const viewport = findVerticalScrollViewport(row);
+    const parent = row.parentElement;
+    let viewport: HTMLElement | null;
+    if (parent !== null && viewportByParent.has(parent)) {
+      viewport = viewportByParent.get(parent) ?? null;
+    } else {
+      viewport = findVerticalScrollViewport(row);
+      if (parent !== null) {
+        viewportByParent.set(parent, viewport);
+      }
+    }
     if (viewport === null) continue;
     const rowRect = row.getBoundingClientRect();
     let viewportRect = viewportRects.get(viewport);
