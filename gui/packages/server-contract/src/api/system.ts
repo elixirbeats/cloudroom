@@ -69,6 +69,7 @@ export type SystemExecutionOptionsModelLoadError = z.infer<
 
 export const systemExecutionOptionsResponseSchema = z.object({
   providers: z.array(providerInfoSchema),
+  installedProviderIds: z.array(z.string().min(1)).optional(),
   permissionCeiling: permissionModeSchema,
   models: z.array(availableModelSchema),
   selectedOnlyModels: z.array(availableModelSchema),

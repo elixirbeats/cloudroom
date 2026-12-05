@@ -272,6 +272,71 @@ function resolveSingleProviderValidationPlan(
   }
 }
 
+/**
+ * Checks which visible providers are actually installed on a connected host
+ * using only local `provider.health` probes (no npm/release HTTP calls),
+ * reusing the provider registry's per-(host, provider) cache.
+ */
+export async function probeInstalledProviderIdsForHost(
+  deps: LoggedWorkSessionDeps,
+  hostId: string,
+  providers: readonly ProviderInfo[],
+): Promise<string[]> {
+  const budget = createProviderListingBudget();
+  const results = await mapProviderMaintenanceRequests(
+    providers,
+    async (provider) => {
+      if (!provider.available) {
+        return null;
+      }
+      const registration = deps.providerRegistry.get(provider.id);
+      if (
+        registration === null ||
+        registration.visibility === "installed" ||
+        !provider.maintenance.health
+      ) {
+        return provider.id;
+      }
+      const bridgeLaunch = resolveBridgeLaunchForProviderId(deps, provider.id);
+      if (bridgeLaunch === null) {
+        return provider.id;
+      }
+      const cacheKey: ProviderHealthCacheKey = {
+        hostId,
+        providerId: provider.id,
+      };
+      const probe = async (probeBudget: ProviderListingBudget) => {
+        const result = await callHostRetryableOnlineRpc(deps, {
+          hostId,
+          timeoutMs: probeBudget.remainingMs(),
+          command: {
+            type: "provider.health",
+            providerId: provider.id,
+            bridgeLaunch,
+          },
+        });
+        return !result.supported || result.health.status !== "not_installed";
+      };
+      const cached = deps.providerRegistry.lookupInstalled(cacheKey);
+      try {
+        const installed = cached ?? probe(budget);
+        if (cached === undefined) {
+          deps.providerRegistry.rememberInstalled(cacheKey, installed);
+        } else {
+          void deps.providerRegistry.revalidateInstalled(cacheKey, () =>
+            probe(createProviderListingBudget()),
+          );
+        }
+        return (await installed) ? provider.id : null;
+      } catch {
+        deps.providerRegistry.forgetInstalledKey(cacheKey);
+        return provider.id;
+      }
+    },
+  );
+  return results.filter((id): id is string => id !== null);
+}
+
 function resolveSystemProviderInfosPlan(
   deps: LoggedWorkSessionDeps,
   query: ListSystemProviderInfosRequest = {},
@@ -624,6 +689,11 @@ async function resolveExecutionOptions(
     };
   }
 
+  const installedProviderIdsPromise =
+    access.kind === "picker" && hostId !== null
+      ? probeInstalledProviderIdsForHost(deps, hostId, providers)
+      : null;
+
   const modelResult = earlyMatchesRequested
     ? await earlyModelResultPromise
     : await loadSystemProviderModels(deps, {
@@ -632,6 +702,10 @@ async function resolveExecutionOptions(
         provider: modelsProvider,
         access,
       });
+  const installedProviderIds =
+    installedProviderIdsPromise === null
+      ? undefined
+      : await installedProviderIdsPromise;
 
   // A host that dropped mid-listing is offline, not a failed or slow discovery (#1291).
   if (
@@ -654,6 +728,7 @@ async function resolveExecutionOptions(
 
   return {
     providers,
+    ...(installedProviderIds === undefined ? {} : { installedProviderIds }),
     permissionCeiling,
     models,
     selectedOnlyModels,

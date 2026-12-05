@@ -11,7 +11,6 @@ import { createQueryClientTestHarness } from "@/test/queryClientTestHarness";
 import type { ProviderModelCatalogScope } from "@cloudroom/domain";
 import type { QueryClient } from "@tanstack/react-query";
 import {
-  hostProviderCliStatusQueryKey,
   hostsQueryKey,
   systemProvidersQueryKey,
 } from "./queries/query-keys";
@@ -1538,7 +1537,7 @@ describe("useThreadCreationOptions", () => {
   });
 
   it("hides harnesses not installed on the selected local machine and falls back from a stored uninstalled provider", async () => {
-    const { queryClient, wrapper } = createQueryClientTestHarness();
+    const { wrapper } = createQueryClientTestHarness();
     const claude = makeProviderInfo({
       id: "claude-code",
       displayName: "Claude Code",
@@ -1549,6 +1548,7 @@ describe("useThreadCreationOptions", () => {
     });
     vi.mocked(sdk.system.executionOptions).mockResolvedValue({
       providers: [claude, pi],
+      installedProviderIds: ["claude-code"],
       permissionCeiling: "full",
       models: [
         {
@@ -1565,28 +1565,6 @@ describe("useThreadCreationOptions", () => {
       ],
       selectedOnlyModels: [],
       modelLoadError: null,
-    });
-    queryClient.setQueryData(hostProviderCliStatusQueryKey("host-linux"), {
-      "claude-code": {
-        installed: true,
-        installedVersion: "1.0.0",
-        latestVersion: "1.0.0",
-        updateAvailable: false,
-        canInstall: true,
-        canUpdate: false,
-        installMethod: "npm",
-        errorMessage: null,
-      },
-      pi: {
-        installed: false,
-        installedVersion: null,
-        latestVersion: "1.0.0",
-        updateAvailable: false,
-        canInstall: true,
-        canUpdate: false,
-        installMethod: "npm",
-        errorMessage: null,
-      },
     });
 
     const local = renderHook(
@@ -1626,7 +1604,7 @@ describe("useThreadCreationOptions", () => {
   });
 
   it("hides uninstalled harnesses on existing local threads while keeping the active harness", async () => {
-    const { queryClient, wrapper } = createQueryClientTestHarness();
+    const { wrapper } = createQueryClientTestHarness();
     const claude = makeProviderInfo({
       id: "claude-code",
       displayName: "Claude Code",
@@ -1641,6 +1619,7 @@ describe("useThreadCreationOptions", () => {
     });
     vi.mocked(sdk.system.executionOptions).mockResolvedValue({
       providers: [claude, hermes, pi],
+      installedProviderIds: ["acp-hermes-agent"],
       permissionCeiling: "full",
       models: [
         {
@@ -1657,28 +1636,6 @@ describe("useThreadCreationOptions", () => {
       ],
       selectedOnlyModels: [],
       modelLoadError: null,
-    });
-    queryClient.setQueryData(hostProviderCliStatusQueryKey("host-vps"), {
-      "claude-code": {
-        installed: false,
-        installedVersion: null,
-        latestVersion: "1.0.0",
-        updateAvailable: false,
-        canInstall: true,
-        canUpdate: false,
-        installMethod: "npm",
-        errorMessage: null,
-      },
-      pi: {
-        installed: false,
-        installedVersion: null,
-        latestVersion: "1.0.0",
-        updateAvailable: false,
-        canInstall: true,
-        canUpdate: false,
-        installMethod: "npm",
-        errorMessage: null,
-      },
     });
 
     const existing = renderHook(

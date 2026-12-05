@@ -1,7 +1,10 @@
 import { getHost } from "@cloudroom/db";
 import type { LoggedWorkSessionDeps } from "../../types.js";
 import { runtimeErrorLogFields } from "../lib/error-log-fields.js";
-import { listSystemProviderInfosForHost } from "../system/execution-options.js";
+import {
+  listSystemProviderInfosForHost,
+  probeInstalledProviderIdsForHost,
+} from "../system/execution-options.js";
 
 const PER_HOST_CONCURRENCY = 2;
 const GLOBAL_CONCURRENCY = 4;
@@ -76,6 +79,9 @@ export function installProviderModelCatalogPrewarm(
       return;
     }
     const providers = await listSystemProviderInfosForHost(deps, hostId);
+    void probeInstalledProviderIdsForHost(deps, hostId, providers).catch(
+      () => undefined,
+    );
     const defaultProviderId = deps.providerRegistry.getUserDefaultProviderId();
     const queue = providers
       .filter((provider) => provider.available)

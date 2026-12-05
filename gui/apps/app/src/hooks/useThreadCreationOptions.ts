@@ -44,9 +44,12 @@ import {
   permissionModeRank,
   providerModelCatalogDependsOnWorkspace,
 } from "@cloudroom/domain";
+import {
+  readCachedInstalledProviders,
+  writeCachedInstalledProviders,
+} from "@/lib/installed-providers-cache";
 import { selectPrimaryHost, useHosts } from "./queries/host-queries";
 import {
-  useHostProviderCliStatus,
   useKnownProviderModelCatalogScope,
   useSystemProviderStates,
   useSystemConfig,
@@ -384,23 +387,33 @@ export function useThreadCreationOptions(
     systemConfig.data?.primaryHostId,
   ]);
   const filterByHostInstallation = options?.cloud !== true;
-  const hostCliStatusQuery = useHostProviderCliStatus({
-    hostId: routedHostId,
-    enabled:
-      executionOptionsQueryEnabled &&
-      filterByHostInstallation &&
-      routedHostId !== null,
-  });
-  const hostCliStatus = filterByHostInstallation
-    ? hostCliStatusQuery.data
-    : undefined;
   const pinnedThreadProviderId = usesLocalThreadSelections
     ? renderedThreadSelections.selectedProviderId
     : "";
+  const [liveInstalledByHost, setLiveInstalledByHost] = useState<{
+    hostId: string;
+    ids: readonly string[];
+  } | null>(null);
+  const knownInstalledProviderIds = useMemo(() => {
+    if (!filterByHostInstallation || routedHostId === null) return null;
+    if (liveInstalledByHost?.hostId === routedHostId) {
+      return liveInstalledByHost.ids;
+    }
+    return readCachedInstalledProviders(routedHostId);
+  }, [filterByHostInstallation, liveInstalledByHost, routedHostId]);
+  const knownInstalledSet = useMemo(
+    () =>
+      knownInstalledProviderIds === null
+        ? null
+        : new Set(knownInstalledProviderIds),
+    [knownInstalledProviderIds],
+  );
   const isInstalledOnHost = useCallback(
     (id: string) =>
-      id === pinnedThreadProviderId || hostCliStatus?.[id]?.installed !== false,
-    [hostCliStatus, pinnedThreadProviderId],
+      id === pinnedThreadProviderId ||
+      knownInstalledSet === null ||
+      knownInstalledSet.has(id),
+    [knownInstalledSet, pinnedThreadProviderId],
   );
   const selectedProviderIdOnHost =
     selectedProviderIdBeforeReadyFallback &&
@@ -480,13 +493,39 @@ export function useThreadCreationOptions(
         ? undefined
         : executionOptionsProviderId,
   });
+  const liveInstalledProviderIds =
+    filterByHostInstallation && !executionOptionsQuery.isPlaceholderData
+      ? executionOptionsQuery.data?.installedProviderIds
+      : undefined;
+  useEffect(() => {
+    if (routedHostId === null || liveInstalledProviderIds === undefined) return;
+    writeCachedInstalledProviders(routedHostId, liveInstalledProviderIds);
+    setLiveInstalledByHost((current) =>
+      current?.hostId === routedHostId &&
+      current.ids.length === liveInstalledProviderIds.length &&
+      current.ids.every((id, index) => id === liveInstalledProviderIds[index])
+        ? current
+        : { hostId: routedHostId, ids: liveInstalledProviderIds },
+    );
+  }, [liveInstalledProviderIds, routedHostId]);
+  const effectiveInstalledSet = useMemo(() => {
+    if (!filterByHostInstallation) return null;
+    if (liveInstalledProviderIds !== undefined) {
+      return new Set(liveInstalledProviderIds);
+    }
+    return knownInstalledSet;
+  }, [filterByHostInstallation, knownInstalledSet, liveInstalledProviderIds]);
   const rawProviders = executionOptionsQuery.data?.providers ?? EMPTY_PROVIDERS;
   const providers = useMemo(
     () =>
-      hostCliStatus === undefined
+      effectiveInstalledSet === null
         ? rawProviders
-        : rawProviders.filter((provider) => isInstalledOnHost(provider.id)),
-    [hostCliStatus, isInstalledOnHost, rawProviders],
+        : rawProviders.filter(
+            (provider) =>
+              provider.id === pinnedThreadProviderId ||
+              effectiveInstalledSet.has(provider.id),
+          ),
+    [effectiveInstalledSet, pinnedThreadProviderId, rawProviders],
   );
   // A self-hosted Core whose Hermes lists no models gets `default`: an older Core runs it; after a failed probe
   // (`models: null`) the server refuses the start as "Cloud model discovery is unavailable" (protocol.ts).
