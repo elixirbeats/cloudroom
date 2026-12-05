@@ -31,6 +31,10 @@ import { registerProviderCliInstallQueryClient } from "./components/provider-cli
 import { initializeCloudIconStyle } from "./hooks/useCloudIconStyle";
 import { initializeCorners } from "./hooks/useCorners";
 import {
+  getAnimationFrameRate,
+  subscribeAnimationFrameRate,
+} from "./hooks/useAnimationFrameRate";
+import {
   getSlowBackgroundAnimations,
   subscribeSlowBackgroundAnimations,
 } from "./hooks/useSlowBackgroundAnimations";
@@ -42,6 +46,7 @@ import { appQueryClient } from "./lib/app-query-client";
 import { getRoomDesktopInfo } from "./lib/room-desktop";
 import { applyCachedAppThemeCss } from "./lib/themes";
 import { installPerfMonitor } from "./lib/perf";
+import { installSteppedAnimationClock } from "./lib/stepped-animations";
 import { installNewThreadKeyboardPrimer } from "./lib/new-thread-keyboard-primer";
 import { installTimeInApp } from "./lib/time-in-app";
 import "./app.css";
@@ -49,6 +54,12 @@ import "./app.css";
 installForeignDomMutationGuard();
 installPerfMonitor({
   getQueryCount: () => appQueryClient.getQueryCache().getAll().length,
+});
+const steppedAnimationClock = installSteppedAnimationClock(document, {
+  mode: getAnimationFrameRate(),
+});
+subscribeAnimationFrameRate(() => {
+  steppedAnimationClock.setMode(getAnimationFrameRate());
 });
 installNewThreadKeyboardPrimer();
 installTimeInApp();
@@ -75,6 +86,7 @@ const updateWindowBlurred = () => {
       nativeFocused === false &&
       !document.hasFocus(),
   );
+  steppedAnimationClock.sync();
 };
 subscribeSlowBackgroundAnimations(updateWindowBlurred);
 const setNativeFocused = ({ isFocused }: { isFocused?: boolean }) => {
