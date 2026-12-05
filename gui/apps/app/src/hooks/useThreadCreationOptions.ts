@@ -46,6 +46,7 @@ import {
 } from "@cloudroom/domain";
 import { selectPrimaryHost, useHosts } from "./queries/host-queries";
 import {
+  useHostProviderCliStatus,
   useKnownProviderModelCatalogScope,
   useSystemProviderStates,
   useSystemConfig,
@@ -361,11 +362,53 @@ export function useThreadCreationOptions(
           : { modelCatalogScope: knownModelCatalogScope }),
         scope,
       });
+  const hostsQuery = useHosts();
+  const routedHostId = useMemo(() => {
+    if (executionOptionsRouting.hostId !== undefined) {
+      return executionOptionsRouting.hostId;
+    }
+    if (executionOptionsRouting.environmentId !== undefined) {
+      return environmentHostId ?? null;
+    }
+    const hosts = hostsQuery.data;
+    if (!hosts) return null;
+    return (
+      selectPrimaryHost(hosts, systemConfig.data?.primaryHostId ?? null)?.id ??
+      null
+    );
+  }, [
+    environmentHostId,
+    executionOptionsRouting.environmentId,
+    executionOptionsRouting.hostId,
+    hostsQuery.data,
+    systemConfig.data?.primaryHostId,
+  ]);
+  const filterByHostInstallation =
+    usesStoredCreateSelections && options?.cloud !== true;
+  const hostCliStatusQuery = useHostProviderCliStatus({
+    hostId: routedHostId,
+    enabled:
+      executionOptionsQueryEnabled &&
+      filterByHostInstallation &&
+      routedHostId !== null,
+  });
+  const hostCliStatus = filterByHostInstallation
+    ? hostCliStatusQuery.data
+    : undefined;
+  const isInstalledOnHost = useCallback(
+    (id: string) => hostCliStatus?.[id]?.installed !== false,
+    [hostCliStatus],
+  );
+  const selectedProviderIdOnHost =
+    selectedProviderIdBeforeReadyFallback &&
+    isInstalledOnHost(selectedProviderIdBeforeReadyFallback)
+      ? selectedProviderIdBeforeReadyFallback
+      : "";
   const canResolveReadyProvider =
     executionOptionsQueryEnabled &&
     scope === "new-thread" &&
     preferReadyProviderWhenUnset &&
-    selectedProviderIdBeforeReadyFallback.length === 0;
+    selectedProviderIdOnHost.length === 0;
   const shouldResolveReadyProvider =
     canResolveReadyProvider && initialReadyProvider.status === "unresolved";
   const providerStatesQuery = useSystemProviderStates({
@@ -377,7 +420,8 @@ export function useThreadCreationOptions(
     ? providerStatesQuery.data?.providers.find(
         (provider) =>
           provider.status === "ready" &&
-          visibleProvider(provider.providerId) !== "",
+          visibleProvider(provider.providerId) !== "" &&
+          isInstalledOnHost(provider.providerId),
       )?.providerId
     : undefined;
   const readyProviderId =
@@ -402,7 +446,7 @@ export function useThreadCreationOptions(
     shouldResolveReadyProvider,
   ]);
   const rawSelectedProviderId =
-    selectedProviderIdBeforeReadyFallback || readyProviderId || "";
+    selectedProviderIdOnHost || readyProviderId || "";
   const executionOptionsProviderId = executionOptionsQueryEnabled
     ? rawSelectedProviderId || undefined
     : undefined;
@@ -433,8 +477,14 @@ export function useThreadCreationOptions(
         ? undefined
         : executionOptionsProviderId,
   });
-  const hostsQuery = useHosts();
-  const providers = executionOptionsQuery.data?.providers ?? EMPTY_PROVIDERS;
+  const rawProviders = executionOptionsQuery.data?.providers ?? EMPTY_PROVIDERS;
+  const providers = useMemo(
+    () =>
+      hostCliStatus === undefined
+        ? rawProviders
+        : rawProviders.filter((provider) => isInstalledOnHost(provider.id)),
+    [hostCliStatus, isInstalledOnHost, rawProviders],
+  );
   // A self-hosted Core whose Hermes lists no models gets `default`: an older Core runs it; after a failed probe
   // (`models: null`) the server refuses the start as "Cloud model discovery is unavailable" (protocol.ts).
   const selfHostedModels = useMemo(
@@ -620,20 +670,11 @@ export function useThreadCreationOptions(
   const supportsPermissionModeSelection = permissionModes.length > 1;
   const routedHostCeiling = useMemo(() => {
     const hosts = hostsQuery.data;
-    if (!hosts) return null;
-    const routedHostId =
-      executionOptionsRouting.hostId ??
-      selectPrimaryHost(hosts, systemConfig.data?.primaryHostId ?? null)?.id ??
-      null;
-    if (routedHostId === null) return null;
+    if (!hosts || routedHostId === null) return null;
     return (
       hosts.find((host) => host.id === routedHostId)?.maxPermissionMode ?? null
     );
-  }, [
-    executionOptionsRouting.hostId,
-    hostsQuery.data,
-    systemConfig.data?.primaryHostId,
-  ]);
+  }, [hostsQuery.data, routedHostId]);
   const routedCeiling = executionOptionsQuery.isPlaceholderData
     ? undefined
     : executionOptionsQuery.data?.permissionCeiling;

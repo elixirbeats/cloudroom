@@ -557,18 +557,27 @@ async function resolveExecutionOptions(
     const hidden = getAppSettings(deps.db).hiddenProviderIds;
     providers = providers.filter((provider) => !hidden.includes(provider.id));
   }
-  providers = includeRequestedRegisteredProvider(
-    deps,
-    providers,
-    query.providerId,
-  );
+  if (access.kind !== "picker" || hostId === null) {
+    providers = includeRequestedRegisteredProvider(
+      deps,
+      providers,
+      query.providerId,
+    );
+  }
   const requestedProvider = query.providerId
     ? providers.find((provider) => provider.id === query.providerId)
     : undefined;
-  const modelsProvider =
-    earlyModelResultPromise !== null
-      ? configuredRequestedProvider
-      : (requestedProvider ?? providers[0]);
+  const earlyMatchesRequested =
+    earlyModelResultPromise !== null &&
+    configuredRequestedProvider !== undefined &&
+    requestedProvider !== undefined &&
+    configuredRequestedProvider.id === requestedProvider.id;
+  if (earlyModelResultPromise !== null && !earlyMatchesRequested) {
+    void earlyModelResultPromise.catch(() => undefined);
+  }
+  const modelsProvider = earlyMatchesRequested
+    ? configuredRequestedProvider
+    : (requestedProvider ?? providers[0]);
 
   const permissionCeiling = getHostPermissionCeiling(deps, hostId);
 
@@ -615,15 +624,14 @@ async function resolveExecutionOptions(
     };
   }
 
-  const modelResult =
-    earlyModelResultPromise !== null
-      ? await earlyModelResultPromise
-      : await loadSystemProviderModels(deps, {
-          cwd: cwd ?? null,
-          hostId,
-          provider: modelsProvider,
-          access,
-        });
+  const modelResult = earlyMatchesRequested
+    ? await earlyModelResultPromise
+    : await loadSystemProviderModels(deps, {
+        cwd: cwd ?? null,
+        hostId,
+        provider: modelsProvider,
+        access,
+      });
 
   // A host that dropped mid-listing is offline, not a failed or slow discovery (#1291).
   if (

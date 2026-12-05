@@ -600,6 +600,49 @@ describe("resolveSystemExecutionOptions", () => {
     });
   });
 
+  it("does not re-inject an uninstalled installed-only providerId in picker mode on a connected host", async () => {
+    await withTestHarness({}, async (harness) => {
+      const { host, session } = seedHostSession(harness.deps, {
+        id: "host-execution-options-no-reinject",
+      });
+      registerProviderHostRpcResponder(harness, {
+        hostId: host.id,
+        sessionId: session.id,
+        modelsByProviderId: {
+          "claude-code": {
+            models: [
+              {
+                id: "claude-sonnet-4-6",
+                model: "claude-sonnet-4-6",
+                displayName: "Sonnet 4.6",
+                description: "Sonnet",
+                supportedReasoningEfforts: [
+                  { reasoningEffort: "medium", description: "Medium" },
+                ],
+                defaultReasoningEffort: "medium",
+                isDefault: true,
+              },
+            ],
+            selectedOnlyModels: [],
+          },
+        },
+      });
+
+      const response = await resolveSystemExecutionOptions(harness.deps, {
+        hostId: host.id,
+        providerId: "acp-opencode",
+      });
+
+      expect(response.providers.map((provider) => provider.id)).not.toContain(
+        "acp-opencode",
+      );
+      expect(response.modelLoadError).toBeNull();
+      expect(response.models.map((model) => model.id)).toEqual([
+        "claude-sonnet-4-6",
+      ]);
+    });
+  });
+
   it("skips provider discovery while the host is suspended", async () => {
     await withTestHarness({}, async (harness) => {
       const warn = vi.fn();

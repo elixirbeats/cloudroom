@@ -570,8 +570,13 @@ export function ModelReasoningPicker({
   const isShowingModelError =
     !activeModelIsLoading && !hasActiveModelOptions && activeModelLoadFailed;
   const showProviderTabs =
-    // A caller's extra choice lives in the strip, so it shows even with one harness.
-    canSwitchProviders || extraChoice !== undefined;
+    // A caller's extra choice or the "+ Connect agent" button lives in the strip,
+    // so show it even when a machine has 0 or 1 installed harness.
+    canSwitchProviders ||
+    extraChoice !== undefined ||
+    (inRouter &&
+      !lockModelSelection &&
+      (onSelectedProviderChange !== undefined || onSelectModel !== undefined));
 
   const activeBrandPrefix = activeProvider?.brandPrefix;
   const filteredModelOptions = useMemo(() => {

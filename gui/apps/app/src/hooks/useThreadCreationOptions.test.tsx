@@ -10,7 +10,11 @@ import { sdk } from "@/lib/sdk";
 import { createQueryClientTestHarness } from "@/test/queryClientTestHarness";
 import type { ProviderModelCatalogScope } from "@cloudroom/domain";
 import type { QueryClient } from "@tanstack/react-query";
-import { hostsQueryKey, systemProvidersQueryKey } from "./queries/query-keys";
+import {
+  hostProviderCliStatusQueryKey,
+  hostsQueryKey,
+  systemProvidersQueryKey,
+} from "./queries/query-keys";
 import { getProjectScopedStorageKey } from "@/lib/project-scoped-storage";
 import { useThreadCreationOptions } from "./useThreadCreationOptions";
 import {
@@ -1530,6 +1534,94 @@ describe("useThreadCreationOptions", () => {
       expect(result.current.executionOptionsRouting).toEqual({
         environmentId: "env-remote",
       });
+    });
+  });
+
+  it("hides harnesses not installed on the selected local machine and falls back from a stored uninstalled provider", async () => {
+    const { queryClient, wrapper } = createQueryClientTestHarness();
+    const claude = makeProviderInfo({
+      id: "claude-code",
+      displayName: "Claude Code",
+    });
+    const pi = makeProviderInfo({
+      id: "pi",
+      displayName: "Pi",
+    });
+    vi.mocked(sdk.system.executionOptions).mockResolvedValue({
+      providers: [claude, pi],
+      permissionCeiling: "full",
+      models: [
+        {
+          id: "claude-sonnet-4-6",
+          model: "claude-sonnet-4-6",
+          displayName: "Sonnet 4.6",
+          description: "Sonnet",
+          supportedReasoningEfforts: [
+            { reasoningEffort: "medium", description: "Medium" },
+          ],
+          defaultReasoningEffort: "medium",
+          isDefault: true,
+        },
+      ],
+      selectedOnlyModels: [],
+      modelLoadError: null,
+    });
+    queryClient.setQueryData(hostProviderCliStatusQueryKey("host-linux"), {
+      "claude-code": {
+        installed: true,
+        installedVersion: "1.0.0",
+        latestVersion: "1.0.0",
+        updateAvailable: false,
+        canInstall: true,
+        canUpdate: false,
+        installMethod: "npm",
+        errorMessage: null,
+      },
+      pi: {
+        installed: false,
+        installedVersion: null,
+        latestVersion: "1.0.0",
+        updateAvailable: false,
+        canInstall: true,
+        canUpdate: false,
+        installMethod: "npm",
+        errorMessage: null,
+      },
+    });
+
+    const local = renderHook(
+      () =>
+        useThreadCreationOptions({
+          scope: "new-thread",
+          initialProviderId: "pi",
+          resolveProviderRouting: () => ({ hostId: "host-linux" }),
+        }),
+      { wrapper },
+    );
+
+    await waitFor(() => {
+      expect(local.result.current.providerOptions.map((p) => p.value)).toEqual([
+        "claude-code",
+      ]);
+      expect(local.result.current.selectedProviderId).toBe("claude-code");
+    });
+
+    const cloud = renderHook(
+      () =>
+        useThreadCreationOptions({
+          scope: "new-thread",
+          cloud: true,
+          initialProviderId: "pi",
+          resolveProviderRouting: () => ({ hostId: "host-linux" }),
+        }),
+      { wrapper },
+    );
+
+    await waitFor(() => {
+      expect(cloud.result.current.providerOptions.map((p) => p.value)).toEqual([
+        "claude-code",
+        "pi",
+      ]);
     });
   });
 });
